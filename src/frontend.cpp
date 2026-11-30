@@ -27,6 +27,9 @@ bool physical(SDL_Scancode code,int& r,int& b) {
 }
 std::string extension(std::string p) {auto dot=p.find_last_of('.');p=dot==std::string::npos?"":p.substr(dot);for(char& c:p)c=char(std::tolower(static_cast<unsigned char>(c)));return p;}
 enum class FileAction {None,LoadTape,SaveTape,LoadBinary,SaveBinary,LoadState,SaveState,DiskA,DiskB,Screenshot};
+constexpr std::array<float,6> speeds{{.5f,1,2,4,10,40}};
+constexpr int normalSpeed=1;
+constexpr double halfFrameSeconds=.01;
 class App {
     SDL_Window* window=nullptr;
     SDL_Renderer* renderer=nullptr;
@@ -57,7 +60,18 @@ class App {
     std::vector<Entry> entries;
     char filePath[2048]{};
     bool openFilePopup=false,openErrorPopup=false;
-    float speed=1;
+    int speedIndex=normalSpeed;
+    int interruptCountdown=0;
+    bool secondHalf=false;
+    float speed() const {return speeds[speedIndex];}
+    bool halfFrameInterrupt() {
+        // Use 80 units per INT period so every speed has an exact half-frame duration.
+        constexpr int intPeriod=80;
+        bool interrupt=interruptCountdown<=0;
+        if(interrupt) interruptCountdown+=intPeriod;
+        interruptCountdown-=prefs.speedScalesInt?intPeriod/2:int(intPeriod/2/speed());
+        return interrupt;
+    }
     ImVec2 settingsBrowsePosition,sdBrowseUsePosition;
     ImVec2 settingsApplyPosition; // Used by the SDL interaction smoke test.
     bool hexInput(const char* label,int& value,int digits) {
@@ -248,7 +262,22 @@ class App {
                 ImGui::MenuItem("Pause","Ctrl+P",&m.paused);
                 if(ImGui::MenuItem("Copy screen to clipboard"))copy(false);
                 if(ImGui::MenuItem("Paste from clipboard"))paste();
-                if(ImGui::BeginMenu("Speed")) {const float speeds[]={.5f,1,2,4,10,40};for(float s:speeds){char label[16];std::snprintf(label,sizeof(label),"%.1fx",s);if(ImGui::MenuItem(label,nullptr,s==speed))speed=s;}ImGui::EndMenu();}
+                if(ImGui::BeginMenu("Speed")) {
+                    for(int i=0;i<int(speeds.size());++i) {
+                        char label[16];
+                        std::snprintf(label,sizeof(label),"%.1fx",speeds[i]);
+                        if(ImGui::MenuItem(label,i==normalSpeed?"Alt+Home":nullptr,i==speedIndex)) speedIndex=i;
+                    }
+                    ImGui::Separator();
+                    if(ImGui::MenuItem("Scale 50 Hz interrupt with emulation speed",nullptr,&prefs.speedScalesInt)) {
+                        interruptCountdown=0;
+                        prefs.config=m.config;
+                        if(!options.smoke) guarded([&]{prefs.save();});
+                    }
+                    if(ImGui::IsItemHovered())
+                        ImGui::SetTooltip("INT 6 follows emulated time when enabled and runs at 50 Hz in real time when disabled.");
+                    ImGui::EndMenu();
+                }
                 ImGui::EndMenu();
             }
             if(ImGui::BeginMenu("Tools")) {
@@ -406,6 +435,18 @@ class App {
             if(code==SDL_SCANCODE_LALT)m.keyboard.fa=false;if(code==SDL_SCANCODE_RALT)m.keyboard.fb=false;
             return;
         }
+        if((e.key.keysym.mod&KMOD_ALT)&&!ImGui::GetIO().WantTextInput) {
+            // Key-up can use the normal path: these shortcuts never register a held IQ key.
+            switch(code) {
+            case SDL_SCANCODE_PAGEUP:
+                speedIndex=std::min(speedIndex+1,int(speeds.size())-1);return;
+            case SDL_SCANCODE_PAGEDOWN:
+                speedIndex=std::max(speedIndex-1,0);return;
+            case SDL_SCANCODE_HOME:
+                speedIndex=normalSpeed;return;
+            default:break;
+            }
+        }
         if(e.key.repeat)return;
         bool ctrl=(e.key.keysym.mod&KMOD_CTRL)!=0;
         if(!ImGui::GetIO().WantTextInput) {
@@ -514,7 +555,7 @@ class App {
             if(ImGui::IsMouseReleased(0)){selecting=false;if(std::abs(selectionEnd.x-selectionStart.x)>5&&std::abs(selectionEnd.y-selectionStart.y)>5)copy(true);}
         }
         if(ImGui::BeginPopupContextItem("screenmenu")){if(ImGui::MenuItem("Paste"))paste();if(ImGui::MenuItem("Copy screen"))copy(false);ImGui::EndPopup();}
-        ImGui::Text("%s | Video %d | %d KB | %.1fx | %s",m.paused?"PAUSED":"RUN",m.config.video?64:32,m.config.mem64?64:32,speed,m.tape.record?"REC":"PLAY");
+        ImGui::Text("%s | Video %d | %d KB | %.1fx | %s",m.paused?"PAUSED":"RUN",m.config.video?64:32,m.config.mem64?64:32,speed(),m.tape.record?"REC":"PLAY");
         ImGui::SameLine();ImGui::TextColored(m.sd.activity?ImVec4(0,.6f,0,1):ImVec4(.5f,.5f,.5f,1),"SD");
         ImGui::TextUnformatted(status.c_str());
         for(int d=0;d<2;++d) {
@@ -533,7 +574,7 @@ class App {
         if(openErrorPopup){ImGui::OpenPopup("Error");openErrorPopup=false;}
         if(ImGui::BeginPopupModal("Error",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){ImGui::TextWrapped("%s",error.c_str());if(ImGui::Button("OK"))ImGui::CloseCurrentPopup();ImGui::EndPopup();}
         if(about){ImGui::Begin("About IQ-151",&about,ImGuiWindowFlags_AlwaysAutoResize);ImGui::TextUnformatted("IQ-151 | C++11 + SDL2\nPort of jIQ151 by Omikron / tmilata\nGPL-3.0-or-later\nDear ImGui: MIT | SDL2: zlib\nROMs and original toolbar artwork are embedded.");ImGui::End();}
-        if(showHelp){ImGui::Begin("Keyboard / help",&showHelp);ImGui::TextUnformatted("F1-F5: IQ function keys | Alt / AltGr: FA / FB\nF6: BR | F7: Reset | Ctrl+P: Pause\nF8 / F9: Save / load snapshot | Ctrl+F8 / F9: Quick slot\nF12: Debugger | F10: Step | F11: Step over\nRight-click screen: Paste | Drag selection: Copy\nDrop CSW / WAV / IQD / HEX / BAS / ISN onto the window.\nRight-click a mounted disk filename for write protection / eject.\nOriginal keyboard maps physical US keys; Smart keyboard uses typed characters.\nTape motor is controlled by the emulated machine.\nSD-ROM files are read from the selected SD root.");ImGui::End();}
+        if(showHelp){ImGui::Begin("Keyboard / help",&showHelp);ImGui::TextUnformatted("F1-F5: IQ function keys | Alt / AltGr: FA / FB\nF6: BR | F7: Reset | Ctrl+P: Pause\nAlt+PgUp / PgDn: Change speed | Alt+Home: 1x\nF8 / F9: Save / load snapshot | Ctrl+F8 / F9: Quick slot\nF12: Debugger | F10: Step | F11: Step over\nRight-click screen: Paste | Drag selection: Copy\nDrop CSW / WAV / IQD / HEX / BAS / ISN onto the window.\nRight-click a mounted disk filename for write protection / eject.\nOriginal keyboard maps physical US keys; Smart keyboard uses typed characters.\nTape motor is controlled by the emulated machine.\nSD-ROM files are read from the selected SD root.");ImGui::End();}
         ImGui::Render();SDL_SetRenderDrawColor(renderer,230,230,230,255);SDL_RenderClear(renderer);ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(),renderer);SDL_RenderPresent(renderer);
         drawToolWindows();
     }
@@ -748,6 +789,44 @@ public:
         audioDevice=SDL_OpenAudioDevice(nullptr,0,&want,&have,0);if(audioDevice)SDL_PauseAudioDevice(audioDevice,0);
         SDL_StartTextInput();
     }
+    void smokeSpeed() {
+        auto shortcut=[&](SDL_Scancode key) {
+            SDL_Event event{};
+            event.type=SDL_KEYDOWN;
+            event.key.windowID=SDL_GetWindowID(window);
+            event.key.keysym.scancode=key;
+            event.key.keysym.sym=SDL_GetKeyFromScancode(key);
+            event.key.keysym.mod=KMOD_LALT;
+            processEvent(event);
+            if(held[key].first>=0)
+                throw std::runtime_error("SDL smoke: speed shortcut reached the IQ keyboard");
+            event.type=SDL_KEYUP;
+            event.key.keysym.mod=KMOD_NONE;
+            processEvent(event);
+        };
+        shortcut(SDL_SCANCODE_PAGEDOWN);
+        shortcut(SDL_SCANCODE_PAGEDOWN);
+        if(speed()!=.5f) throw std::runtime_error("SDL smoke: minimum speed");
+        for(int i=0;i<7;++i) shortcut(SDL_SCANCODE_PAGEUP);
+        if(speed()!=40) throw std::runtime_error("SDL smoke: maximum speed");
+        shortcut(SDL_SCANCODE_HOME);
+        if(speed()!=1) throw std::runtime_error("SDL smoke: normal speed shortcut");
+
+        // Count over two real-time INT periods, including at half speed.
+        const int halfFrames[]={2,4,8,16,40,160};
+        for(int i=0;i<int(speeds.size());++i) {
+            speedIndex=i;
+            for(bool scaled:{false,true}) {
+                prefs.speedScalesInt=scaled;
+                interruptCountdown=0;
+                int interrupts=0;
+                for(int half=0;half<halfFrames[i];++half)
+                    if(halfFrameInterrupt()) ++interrupts;
+                if(interrupts!=(scaled?halfFrames[i]/2:2))
+                    throw std::runtime_error("SDL smoke: incorrect INT 6 cadence");
+            }
+        }
+    }
     void addIcon(const char* name,const unsigned char* bytes,int w,int h) {
         SDL_Texture* t=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,w,h);
         if(!t||SDL_UpdateTexture(t,nullptr,bytes,w*4))throw std::runtime_error(SDL_GetError());SDL_SetTextureBlendMode(t,SDL_BLENDMODE_BLEND);icons[name]=t;
@@ -758,13 +837,19 @@ public:
             SDL_Event e;
             while(SDL_PollEvent(&e)) guarded([&]{processEvent(e);});
             uint64_t now=SDL_GetPerformanceCounter();double elapsed=double(now-last)/SDL_GetPerformanceFrequency();last=now;
-            accumulator+=std::min(.1,elapsed)*speed;
-            if(options.smoke)accumulator=.02;
+            accumulator+=std::min(.1,elapsed);
+            const double sliceSeconds=halfFrameSeconds/speed();
+            if(options.smoke) accumulator=2*sliceSeconds;
             guarded([&]{
-                while(accumulator>=.02) {
-                    accumulator-=.02;machine->frame();
+                while(accumulator>=sliceSeconds) {
+                    accumulator-=sliceSeconds;
+                    const bool interrupt=halfFrameInterrupt();
+                    machine->runHalfFrame(interrupt,secondHalf);
+                    const bool frameComplete=secondHalf;
+                    secondHalf=!secondHalf;
                     if(machine->paused&&tempBreakpoint>=0){tempBreakpoint=-1;synchronizeBreakpoints();showDebugger();}
-                    if(audioDevice&&machine->config.audio&&!machine->paused&&speed==1) {
+                    if(!frameComplete) continue;
+                    if(audioDevice&&machine->config.audio&&!machine->paused&&speed()==1) {
                         if(SDL_GetQueuedAudioSize(audioDevice)<44100)SDL_QueueAudio(audioDevice,machine->audio.data(),Uint32(machine->audio.size()*2));
                     }
                     machine->audio.clear();
@@ -802,7 +887,8 @@ public:
                     int w,h;SDL_GetRendererOutputSize(renderer,&w,&h);std::vector<uint32_t> pixels(std::size_t(w)*h);
                     if(SDL_RenderReadPixels(renderer,nullptr,SDL_PIXELFORMAT_ARGB8888,pixels.data(),w*4))throw std::runtime_error(SDL_GetError());
                     if(std::count(pixels.begin(),pixels.end(),0xff000000)<1000)throw std::runtime_error("SDL smoke: screen was not rendered");
-                    std::cout<<"SDL smoke: 260 frames, BASIC boot, physical/smart keyboard PRINT and framebuffer verified\n";quit=true;
+                    smokeSpeed();
+                    std::cout<<"SDL smoke: 260 frames, BASIC boot, keyboard, framebuffer and speed controls verified\n";quit=true;
                 }
             }
             SDL_Delay(options.smoke?0:2);

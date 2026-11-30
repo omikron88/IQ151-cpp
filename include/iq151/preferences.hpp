@@ -5,6 +5,7 @@ namespace iq151 {
 struct Preferences {
     Config config;
     int color=0;
+    bool speedScalesInt=false;
     std::string dir;
     void load();
     void save() const;

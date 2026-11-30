@@ -19,7 +19,7 @@ převzatých částí jsou v [NOTICE](NOTICE).
   256 256 B (77 stop × 26 sektorů × 128 B), čtení/zápis a ochrana proti zápisu.
 - SD-ROM: vestavěný zavaděč, adresáře, načítání BASIC/HEX a ukládání BASIC/HEX
   přes handshake 8255; bez pomocného vlákna a jeho původních závodů.
-- Zvuk přes SDL, pauza a rychlosti 0,5× až 40×.
+- Zvuk přes SDL, pauza a rychlosti 0,5× až 40×. INT 6 běží ve výchozím nastavení v reálném čase (50 Hz). Volba **Control → Speed → Scale 50 Hz interrupt with emulation speed** jej přepne na emulovaný čas a uloží se do uživatelského nastavení.
 - Debugger: registry, krokování, krok přes CALL/RST, disassembler s Intel/Z80
   mnemonikou, paměť, pět breakpointů a breakpoint při zápisu.
 - Binární bloky, Intel HEX s kontrolními součty, kompatibilní snapshoty `.isn` v1,
@@ -124,6 +124,8 @@ SDL archiv předem a přidejte `-DFETCHCONTENT_SOURCE_DIR_SDL2=/cesta/k/SDL`.
 | Levý / pravý Alt | FA / FB |
 | F6 / F7 | BR / reset |
 | Ctrl+P | Pauza / pokračování |
+| Alt+PgUp / Alt+PgDn | Zvýšení / snížení rychlosti emulace |
+| Alt+Home | Návrat na rychlost 1× |
 | F8 / F9 | Uložit / načíst snapshot |
 | Ctrl+F8 / Ctrl+F9 | Rychlý slot |
 | F12 | Debugger |

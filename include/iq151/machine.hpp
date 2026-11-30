@@ -154,6 +154,8 @@ class Machine : public MemIoOps, public NotifyOps, public Pio8255Notify {
     bool autoPending=true, pasteDown=false, speaker=false;
     mutable std::vector<uint32_t> framebuffer = std::vector<uint32_t>(560*272,0xff000000);
     void peripherals(int states);
+    void runHalfPeriods(int count);
+    void updatePaste();
 public:
     Config config;
     int port80=0;
@@ -175,6 +177,7 @@ public:
     void reset(bool dirty=false);
     void step();
     void frame();
+    void runHalfFrame(bool interrupt, bool endOfFrame);
     void paste(const std::string& text);
     void cancelPaste();
     std::string screenText() const;
