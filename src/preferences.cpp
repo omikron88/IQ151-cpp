@@ -23,6 +23,7 @@ void Preferences::load() {
         if(key=="disc2")config.disc2=value!=0;
         if(key=="audio")config.audio=value!=0;
         if(key=="smart")config.smartkeyboard=value!=0;
+        if(key=="speedScalesInt")speedScalesInt=value==1;
         if(key=="sdAutorun")config.sdAutorun=value!=0;
         if(key=="amosAutorun")config.amosAutorun=value!=0;
         if(key=="felAutorun")config.felAutorun=value!=0;
@@ -38,7 +39,7 @@ void Preferences::save() const {
      <<"\nmem64 "<<config.mem64<<"\ngrafik "<<config.grafik<<"\nsdrom "<<config.sdrom<<"\ndisc2 "<<config.disc2
      <<"\naudio "<<config.audio<<"\nsmart "<<config.smartkeyboard<<"\nsdAutorun "<<config.sdAutorun
      <<"\namosAutorun "<<config.amosAutorun<<"\nfelAutorun "<<config.felAutorun<<"\ncolor "<<color
-     <<"\nsdRoot "<<(config.sdRoot==defaultSdRoot()?std::string():config.sdRoot)<<'\n';
+     <<"\nspeedScalesInt "<<speedScalesInt<<"\nsdRoot "<<(config.sdRoot==defaultSdRoot()?std::string():config.sdRoot)<<'\n';
     if(!f.flush())throw std::runtime_error("Cannot write preferences");
 }
 std::string Preferences::sdRootFor(const std::string& commandLineRoot) const {

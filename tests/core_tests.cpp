@@ -53,10 +53,11 @@ void cpuOracle() {
 }
 void preferences() {
     makeDirectory("preferences-test");
-    Preferences p;p.dir="preferences-test";p.config.main=1;p.config.video=1;p.color=2;
+    Preferences p;p.dir="preferences-test";p.config.main=1;p.config.video=1;p.color=2;p.speedScalesInt=true;
     p.config.sdRoot="C:\\IQ 151 data\\SD-ROM";p.save();
     Preferences loaded;loaded.dir=p.dir;loaded.load();
     require(loaded.config.sdRoot==p.config.sdRoot&&loaded.config.main==1&&loaded.config.video==1&&loaded.color==2,"Preferences retain SD folder with spaces and Windows backslashes");
+    require(loaded.speedScalesInt,"Preferences retain interrupt scaling");
     require(loaded.sdRootFor("override root")=="override root","CLI SD folder overrides saved setting");
     require(loaded.sdRootFor("")==p.config.sdRoot,"Saved SD folder overrides default");
     std::string text="sdRoot /some folder/with spaces\r\nmodule 3\r\nvideo 1\r\ncolor 1\r\n";
@@ -67,6 +68,7 @@ void preferences() {
     writeFile(p.dir+"/iq151.ini",reinterpret_cast<const uint8_t*>(text.data()),text.size());
     Preferences legacy;legacy.dir=p.dir;legacy.load();
     require(legacy.config.main==1&&legacy.config.video==1&&legacy.sdRootFor("")==defaultSdRoot(),"Legacy configuration uses SDRoot beside the executable");
+    require(!legacy.speedScalesInt,"Legacy preferences default to real-time interrupts");
     p.config.sdRoot=defaultSdRoot();p.save();
     Preferences defaults;defaults.dir=p.dir;defaults.load();
     require(defaults.config.sdRoot.empty()&&defaults.sdRootFor("")==defaultSdRoot(),"Saving the default folder keeps it relative to the executable location");

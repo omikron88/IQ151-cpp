@@ -206,14 +206,26 @@ void Machine::step() {
 void Machine::frame() {
     if(paused) return;
     pic.irq(6);
-    // Preserve Java's per-half-period instruction overshoot, not just a rounded frame budget.
-    for(int h=0;h<40&&!paused;++h) {
+    runHalfPeriods(40);
+    updatePaste();
+}
+void Machine::runHalfFrame(bool interrupt, bool endOfFrame) {
+    if(paused) return;
+    if(interrupt) pic.irq(6);
+    runHalfPeriods(20);
+    if(endOfFrame) updatePaste();
+}
+void Machine::runHalfPeriods(int count) {
+    // Match Java's per-half-period instruction overshoot.
+    for(int h=0;h<count&&!paused;++h) {
         int64_t limit=clock.tstates+1024;nextHalf=limit;
         while(clock.tstates<limit&&!paused) {
             if(cpu.isBreakpoint(cpu.getRegPC())) { paused=true;break; }
             step();
         }
     }
+}
+void Machine::updatePaste() {
     if(!pasteQueue.empty()&&++pasteDelay>=3) {
         keyboard.reset();pasteDelay=0;
         if(pasteDown) {if(pasteQueue.front()=='\n')pasteDelay=-42;pasteQueue.pop_front();pasteDown=false;}
